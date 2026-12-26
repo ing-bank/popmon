@@ -124,3 +124,26 @@ def test_df_stability_report_expanding():
     df_stability_report(
         pytest.test_df, time_axis="date", reference_type="expanding", features=features
     )
+
+
+@pytest.mark.parametrize("value", [[1, 2], (1, 2), {1, 2}])
+def test_report_rejects_collection_values(value):
+    df = pd.DataFrame({"date": [1, 2], "items": [None, value]})
+
+    with pytest.raises(TypeError, match=rf"column 'items'.*{type(value).__name__}"):
+        df_stability_report(df, time_axis="date", features=["items"])
+
+
+def test_report_rejects_collection_values_in_reference():
+    df = pd.DataFrame({"date": [1, 2], "items": [1, 2]})
+    reference = pd.DataFrame({"date": [1, 2], "items": [[1], [2]]})
+
+    with pytest.raises(TypeError, match=r"reference.*column 'items'.*list"):
+        df_stability_report(df, time_axis="date", reference=reference)
+
+
+def test_report_ignores_unselected_collection_values():
+    df = pytest.test_df.copy()
+    df["unused"] = [[1]] * len(df)
+
+    df_stability_report(df, time_axis="date", features=["latitude"])

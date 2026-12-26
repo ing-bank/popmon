@@ -20,7 +20,10 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import MutableSequence
+from collections.abc import Set as AbstractSet
 
+import pandas as pd
 from histogrammar.dfinterface.make_histograms import get_bin_specs, make_histograms
 
 from popmon.config import Settings
@@ -76,6 +79,33 @@ def stability_report(
 
     stability_report_result = StabilityReport(datastore=result)
     return stability_report_result
+
+
+def _validate_scalar_columns(df, features, source):
+    """Report unsupported collection values before histogram filling."""
+    if not isinstance(df, pd.DataFrame):
+        return
+
+    columns = (
+        {name for feature in features for name in feature.split(":")}
+        if features
+        else None
+    )
+    for name, series in df.items():
+        if columns is not None and name not in columns:
+            continue
+        if isinstance(series.dtype, pd.CategoricalDtype):
+            values = series.cat.remove_unused_categories().cat.categories
+        elif pd.api.types.is_object_dtype(series.dtype):
+            values = series
+        else:
+            continue
+        for value in values:
+            if isinstance(value, (MutableSequence, tuple, AbstractSet)):
+                raise TypeError(
+                    f"{source} column {name!r} contains a {type(value).__name__}. "
+                    "Use scalar values or exclude this column from features."
+                )
 
 
 def df_stability_report(
@@ -167,6 +197,9 @@ def df_stability_report(
             settings.bin_specs = get_bin_specs(reference_hists)
         else:
             # 2. reference is pandas or spark dataframe
+            _validate_scalar_columns(
+                reference, settings.features, "reference dataframe"
+            )
             # generate histograms and return updated features, bin_specs, time_axis, etc.
             (
                 reference_hists,
@@ -185,6 +218,7 @@ def df_stability_report(
             )
 
     # use the same features, bin_specs, time_axis, etc as for reference hists
+    _validate_scalar_columns(df, settings.features, "input dataframe")
     hists = make_histograms(
         df,
         features=settings.features,
